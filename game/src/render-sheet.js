@@ -2,8 +2,9 @@
 // stones, brush trail, HUD (end / hammer / score), called-shot panel,
 // scoreboard, ice panel, house-cam zoom, ladder and victory cards.
 
-import { VIEW, SHEET, TEAMS, CALLED_SHOTS, RIVALS } from './config.js';
+import { VIEW, SHEET, TEAMS, CALLED_SHOTS, RIVALS, ICE_CONDITIONS } from './config.js';
 import { distToButton } from './physics.js';
+import { FEATS, featCount, unlockedFeats } from './feats.js';
 
 // Clickable regions shared with input handling in main.js.
 export const BUTTONS = {
@@ -12,10 +13,14 @@ export const BUTTONS = {
   throwBtn: { x: 1064, y: 666, w: 180, h: 44, label: 'THROW ▸' },
   nextRival: { x: 490, y: 596, w: 300, h: 52, label: 'NEXT RIVAL ▸' },
 };
+// 6 called shots: 3 rows × 2 columns in the right panel.
 export const CALLED_RECTS = CALLED_SHOTS.map((s, i) => ({
-  id: s.id, x: 948 + (i % 2) * 152, y: 404 + Math.floor(i / 2) * 62, w: 144, h: 54,
+  id: s.id, x: 948 + (i % 2) * 152, y: 386 + Math.floor(i / 2) * 52, w: 144, h: 46,
 }));
-export const RIVAL_RECTS = RIVALS.map((r, i) => ({ x: 104 + i * 376, y: 372, w: 348, h: 196 }));
+// 6 rival skips: 3 columns × 2 rows on the ladder screen.
+export const RIVAL_RECTS = RIVALS.map((r, i) => ({
+  x: 84 + (i % 3) * 376, y: 196 + Math.floor(i / 3) * 166, w: 352, h: 152,
+}));
 
 // Deterministic decoration: pebble grain, ice cracks, pines, snowfall.
 function seeded(n) { let s = n; return () => { s = (s * 16807) % 2147483647; return s / 2147483647; }; }
@@ -295,8 +300,8 @@ function drawParticlesAndPopups(ctx, state) {
 function drawTopBar(ctx, state) {
   ctx.fillStyle = 'rgba(24,18,44,0.88)'; rr(ctx, 12, 8, VIEW.w - 24, 46, 12); ctx.fill();
   ctx.strokeStyle = 'rgba(255,180,90,0.5)'; ctx.lineWidth = 1.5; ctx.stroke();
-  text(ctx, 'LAKE DUSK BONSPIEL', 28, 31, 24, '#ffd98c', 'left', 900);
-  text(ctx, '8 Ends · 4 Called Shots · 3 Rival Skips · Living Ice', 330, 31, 16, '#cdbfe8', 'left', 600);
+  text(ctx, 'LAKE DUSK BONSPIEL', 26, 31, 21, '#ffd98c', 'left', 900);
+  text(ctx, '8 Ends · 6 Called Shots · 6 Rival Skips · 6 Living Ices · 12 Feats', 272, 32, 13, '#cdbfe8', 'left', 700);
   const endLabel = state.end > 8 ? 'EXTRA END' : `END ${state.end}/8`;
   ctx.fillStyle = '#ff7a2f'; rr(ctx, 700, 14, 118, 34, 8); ctx.fill();
   text(ctx, endLabel, 759, 32, 19, '#ffffff', 'center', 900);
@@ -353,28 +358,30 @@ function drawRightPanel(ctx, state) {
   text(ctx, rival.name, x + 76, SHEET.y + 26, 20, '#ffffff', 'left', 900);
   text(ctx, rival.title, x + 76, SHEET.y + 48, 14, '#cdbfe8', 'left', 600);
   if (state.dialogue) {
-    ctx.fillStyle = 'rgba(255,255,255,0.10)'; rr(ctx, x + 14, SHEET.y + 72, w - 28, 46, 9); ctx.fill();
-    wrapText(ctx, `“${state.dialogue}”`, x + 24, SHEET.y + 84, w - 48, 14, '#ffe9c4', 17);
+    ctx.fillStyle = 'rgba(255,255,255,0.10)'; rr(ctx, x + 14, SHEET.y + 70, w - 28, 42, 9); ctx.fill();
+    wrapText(ctx, `“${state.dialogue}”`, x + 24, SHEET.y + 82, w - 48, 13.5, '#ffe9c4', 16);
   }
-  drawScoreboard(ctx, state, x + 16, SHEET.y + 130, w - 32);
-  // Living-ice panel.
-  const iy = SHEET.y + 214;
-  ctx.fillStyle = 'rgba(90,180,230,0.16)'; rr(ctx, x + 14, iy, w - 28, 56, 9); ctx.fill();
-  text(ctx, `❄ ICE: ${state.ice.name}`, x + 26, iy + 17, 17, '#bfe6ff', 'left', 900);
-  text(ctx, state.ice.note, x + 26, iy + 40, 13.5, '#d8ecfa', 'left', 600);
-  // Called shots.
-  text(ctx, 'CALL YOUR SHOT  (keys 1–4)', x + 16, SHEET.y + 284, 15, '#ffd98c', 'left', 900);
+  drawScoreboard(ctx, state, x + 16, SHEET.y + 122, w - 32);
+  // Living-ice panel: which of the 6 ices is on tonight.
+  const iy = SHEET.y + 204;
+  ctx.fillStyle = 'rgba(90,180,230,0.16)'; rr(ctx, x + 14, iy, w - 28, 46, 9); ctx.fill();
+  text(ctx, `❄ ICE ${(state.iceIndex ?? 0) + 1}/${ICE_CONDITIONS.length}: ${state.ice.name}`,
+    x + 26, iy + 15, 16, '#bfe6ff', 'left', 900);
+  text(ctx, state.ice.note, x + 26, iy + 35, 12.5, '#d8ecfa', 'left', 600);
+  // Called shots (6) + feats tally.
+  text(ctx, 'CALL YOUR SHOT (1–6)', x + 16, SHEET.y + 264, 14.5, '#ffd98c', 'left', 900);
+  text(ctx, `★ FEATS ${featCount(state.feats)}/${FEATS.length}`, x + w - 16, SHEET.y + 264, 14.5, '#ffd23e', 'right', 900);
   for (const rect of CALLED_RECTS) {
     const shot = CALLED_SHOTS.find((s) => s.id === rect.id);
     const sel = state.calledShot === rect.id;
     ctx.fillStyle = sel ? '#ff7a2f' : 'rgba(255,255,255,0.10)';
     rr(ctx, rect.x, rect.y, rect.w, rect.h, 9); ctx.fill();
     if (sel) { ctx.strokeStyle = '#ffd23e'; ctx.lineWidth = 2.5; ctx.stroke(); }
-    text(ctx, `${shot.key} ${shot.name}`, rect.x + 10, rect.y + 17, 16, sel ? '#ffffff' : '#ffe9c4', 'left', 900);
-    wrapText(ctx, shot.target, rect.x + 10, rect.y + 38, rect.w - 16, 11.5, sel ? '#fff3e0' : '#a99cc9', 13);
+    text(ctx, `${shot.key} ${shot.name}`, rect.x + 10, rect.y + 15, 15.5, sel ? '#ffffff' : '#ffe9c4', 'left', 900);
+    wrapText(ctx, shot.target, rect.x + 10, rect.y + 34, rect.w - 16, 11, sel ? '#fff3e0' : '#a99cc9', 12);
   }
   // Weight / turn / stamina.
-  const wy = SHEET.y + 530;
+  const wy = SHEET.y + 544;
   const weight01 = Math.max(0, Math.min(1, (state.aim.speed - 180) / 260));
   text(ctx, 'WEIGHT', x + 16, wy - 92, 13, '#a99cc9', 'left', 800);
   ctx.fillStyle = 'rgba(255,255,255,0.14)'; rr(ctx, x + 92, wy - 100, 140, 15, 7); ctx.fill();
@@ -436,20 +443,24 @@ function drawZoomInset(ctx, state) {
   text(ctx, '🔍 HOUSE CAM', cx, cy - R - 1, 15, '#ffd98c', 'center', 900);
 }
 
+// Compact banner parked over the empty top-left ice, under the hammer
+// chip, so the house, stones and brush trail stay fully visible.
 function drawBanner(ctx, state) {
   if (!state.banner) return;
   const { text: main, sub } = state.banner;
-  ctx.fillStyle = 'rgba(24,18,44,0.88)'; rr(ctx, 210, 150, 560, sub ? 96 : 68, 16); ctx.fill();
-  ctx.strokeStyle = '#ffd23e'; ctx.lineWidth = 2.5; ctx.stroke();
-  text(ctx, main, 490, sub ? 182 : 185, 34, '#ffd23e', 'center', 900);
-  if (sub) text(ctx, sub, 490, 218, 17, '#ffffff', 'center', 700);
+  ctx.fillStyle = 'rgba(24,18,44,0.86)'; rr(ctx, 54, 174, 344, sub ? 60 : 44, 13); ctx.fill();
+  ctx.strokeStyle = '#ffd23e'; ctx.lineWidth = 2; ctx.stroke();
+  text(ctx, main, 226, sub ? 194 : 197, 23, '#ffd23e', 'center', 900);
+  if (sub) text(ctx, sub, 226, 218, 13, '#ffffff', 'center', 700);
 }
 
 function drawLadder(ctx, state) {
   ctx.fillStyle = 'rgba(16,12,34,0.55)'; ctx.fillRect(0, 0, VIEW.w, VIEW.h);
-  ctx.fillStyle = 'rgba(28,20,52,0.97)'; rr(ctx, 64, 292, 1152, 392, 18); ctx.fill();
+  ctx.fillStyle = 'rgba(28,20,52,0.97)'; rr(ctx, 56, 104, 1168, 548, 18); ctx.fill();
   ctx.strokeStyle = '#ffb84d'; ctx.lineWidth = 2.5; ctx.stroke();
-  text(ctx, '🏆 BONSPIEL LADDER — 3 RIVAL SKIPS', 640, 326, 27, '#ffd98c', 'center', 900);
+  text(ctx, '🏆 BONSPIEL LADDER — 6 RIVAL SKIPS', 640, 140, 28, '#ffd98c', 'center', 900);
+  text(ctx, `Beat each skip to climb to the Dusk Champion  ·  ★ FEATS ${featCount(state.feats)}/${FEATS.length}`,
+    640, 170, 15, '#cdbfe8', 'center', 700);
   RIVALS.forEach((rival, i) => {
     const r = RIVAL_RECTS[i];
     const locked = i > state.unlocked;
@@ -458,24 +469,32 @@ function drawLadder(ctx, state) {
     rr(ctx, r.x, r.y, r.w, r.h, 14); ctx.fill();
     ctx.strokeStyle = current ? '#ffd23e' : 'rgba(255,255,255,0.25)';
     ctx.lineWidth = current ? 3 : 1.5; ctx.stroke();
-    ctx.fillStyle = locked ? '#5a5178' : rival.color;
-    ctx.beginPath(); ctx.arc(r.x + 52, r.y + 52, 34, 0, Math.PI * 2); ctx.fill();
-    text(ctx, locked ? '?' : rival.portrait, r.x + 52, r.y + 53, 24, '#241a3d', 'center', 900);
-    text(ctx, locked ? '???' : rival.name, r.x + 100, r.y + 38, 21, '#ffffff', 'left', 900);
-    text(ctx, locked ? 'Beat the skip before' : rival.title, r.x + 100, r.y + 64, 14.5, '#cdbfe8', 'left', 600);
-    // Skill pips.
+    // Every skip is named on the ladder, locked or not — you can see
+    // exactly who is waiting at each rung.
+    ctx.fillStyle = rival.color;
+    ctx.globalAlpha = locked ? 0.45 : 1;
+    ctx.beginPath(); ctx.arc(r.x + 46, r.y + 44, 30, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = 1;
+    text(ctx, rival.portrait, r.x + 46, r.y + 45, 21, '#241a3d', 'center', 900);
+    text(ctx, `${i + 1}. ${rival.name}`, r.x + 88, r.y + 32, 20, locked ? '#b8aed4' : '#ffffff', 'left', 900);
+    text(ctx, rival.title, r.x + 88, r.y + 56, 14, '#cdbfe8', 'left', 600);
+    // Skill pips, filling up as the ladder climbs.
+    text(ctx, 'SKILL', r.x + 88, r.y + 80, 11, '#a99cc9', 'left', 800);
     for (let p = 0; p < 5; p++) {
       ctx.fillStyle = p < Math.round(rival.skill * 5) ? '#ffd23e' : 'rgba(255,255,255,0.18)';
-      ctx.beginPath(); ctx.arc(r.x + 104 + p * 20, r.y + 88, 6, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(r.x + 140 + p * 20, r.y + 80, 6, 0, Math.PI * 2); ctx.fill();
     }
-    text(ctx, 'SKILL', r.x + 100, r.y + 88, 0.1, 'transparent', 'left', 700);
-    if (!locked) wrapText(ctx, `“${rival.intro}”`, r.x + 22, r.y + 122, r.w - 44, 14.5, '#ffe9c4', 18);
-    const status = state.wins[i] ? '✓ BEATEN' : current ? '▶ CURRENT MATCH' : locked ? '🔒 LOCKED' : 'CLICK TO CHALLENGE';
-    text(ctx, status, r.x + r.w / 2, r.y + r.h - 20, 15,
+    text(ctx, `${Math.round(rival.skill * 100)}%`, r.x + 240, r.y + 80, 12.5, '#ffd23e', 'left', 900);
+    wrapText(ctx, `“${rival.intro}”`, r.x + 20, r.y + 104, r.w - 40, 13.5,
+      locked ? '#8d81ad' : '#ffe9c4', 16);
+    const status = state.wins[i] ? '✓ BEATEN' : current ? '▶ CURRENT MATCH'
+      : locked ? '🔒 LOCKED — BEAT THE SKIP BEFORE' : 'CLICK TO CHALLENGE';
+    text(ctx, status, r.x + r.w / 2, r.y + r.h - 16, 14,
       state.wins[i] ? '#7fd4a8' : current ? '#ffd23e' : '#a99cc9', 'center', 900);
   });
-  text(ctx, `ICE NEXT END: ${state.ice.name} — ${state.ice.note}`, 640, 606, 16, '#bfe6ff', 'center', 800);
-  text(ctx, 'Click a rival to play · L or Esc to return to the sheet', 640, 638, 14, '#a99cc9', 'center', 600);
+  text(ctx, `❄ ICE ${(state.iceIndex ?? 0) + 1}/${ICE_CONDITIONS.length}: ${state.ice.name} — ${state.ice.note}`,
+    640, 592, 15.5, '#bfe6ff', 'center', 800);
+  text(ctx, 'Click an unlocked rival to play · L or Esc to return to the sheet', 640, 620, 13.5, '#a99cc9', 'center', 600);
 }
 
 function drawVictory(ctx, state) {
@@ -483,30 +502,60 @@ function drawVictory(ctx, state) {
   ctx.fillStyle = 'rgba(28,20,52,0.97)'; rr(ctx, 250, 64, 780, 592, 20); ctx.fill();
   ctx.strokeStyle = '#ffd23e'; ctx.lineWidth = 3; ctx.stroke();
   const won = state.matchWon;
-  text(ctx, won ? '🏆' : '🌙', 640, 122, 54, '#ffd23e', 'center', 900);
-  text(ctx, won ? 'BONSPIEL CHAMPION!' : 'THE DUSK WINS THIS TIME', 640, 172, 36, '#ffd98c', 'center', 900);
+  const finalRival = state.rivalIndex >= RIVALS.length - 1;
+  text(ctx, won ? '🏆' : '🌙', 640, 106, 46, '#ffd23e', 'center', 900);
+  text(ctx, won && finalRival ? 'BONSPIEL CHAMPION!'
+      : won ? 'MATCH WON — CLIMB ON!' : 'THE DUSK WINS THIS TIME',
+    640, 150, 35, '#ffd98c', 'center', 900);
   text(ctx, `YOU ${state.score.you} — ${state.score.rival} ${state.rival.name.toUpperCase()}`,
-    640, 216, 30, '#ffffff', 'center', 900);
-  wrapText(ctx, `“${won ? state.rival.winLine : state.rival.loseLine}”`, 430, 248, 420, 15, '#ffe9c4', 19);
-  drawScoreboard(ctx, state, 360, 292, 560);
+    640, 190, 29, '#ffffff', 'center', 900);
+  wrapText(ctx, `“${won ? state.rival.winLine : state.rival.loseLine}”`, 430, 218, 420, 14.5, '#ffe9c4', 18);
+  drawScoreboard(ctx, state, 360, 252, 560);
+  // All 6 called shots, two columns of made/attempted.
   const stats = state.stats;
-  const pct = (s) => (s.att ? Math.round((s.made / s.att) * 100) : 0);
-  const rows = [
-    ['Draws made', `${stats.draw.made}/${stats.draw.att} · ${pct(stats.draw)}%`],
-    ['Takeouts made', `${stats.takeout.made}/${stats.takeout.att} · ${pct(stats.takeout)}%`],
-    ['Guards made', `${stats.guard.made}/${stats.guard.att} · ${pct(stats.guard)}%`],
-    ['Called shots', `${state.calledMade} of ${state.calledAtt}`],
-    ['Best draw to button', state.bestDrawCm === null ? '—' : `${state.bestDrawCm} cm`],
-  ];
-  rows.forEach(([label, value], i) => {
-    const y = 402 + i * 34;
-    text(ctx, label, 400, y, 17, '#cdbfe8', 'left', 700);
-    text(ctx, value, 880, y, 18, '#ffffff', 'right', 900);
+  const pct = (s) => (s && s.att ? Math.round((s.made / s.att) * 100) : 0);
+  CALLED_SHOTS.forEach((shot, i) => {
+    const s = stats[shot.id] || { made: 0, att: 0 };
+    const cx = i % 2 === 0 ? 386 : 668;
+    const cy = 356 + Math.floor(i / 2) * 30;
+    text(ctx, `${shot.name} made`, cx, cy, 15.5, '#cdbfe8', 'left', 700);
+    text(ctx, `${s.made}/${s.att} · ${pct(s)}%`, cx + 228, cy, 16.5, '#ffffff', 'right', 900);
   });
+  text(ctx, `Called shots ${state.calledMade} of ${state.calledAtt}  ·  Best draw to button: ${
+    state.bestDrawCm === null ? '—' : `${state.bestDrawCm} cm`}`,
+    640, 448, 16, '#ffe9c4', 'center', 800);
+  // Feats earned across the ladder climb, as icon + name chips.
+  const earned = unlockedFeats(state.feats);
+  text(ctx, `★ FEATS ${earned.length}/${FEATS.length}`, 640, 480, 16, '#ffd23e', 'center', 900);
+  const shown = earned.slice(0, 8);
+  let chipX = 0, chipY = 496;
+  const chipW = (f) => 44 + f.name.length * 7.6;
+  const rows = [[]];
+  for (const f of shown) {
+    if (chipX + chipW(f) > 700 && rows[rows.length - 1].length) { rows.push([]); chipX = 0; }
+    rows[rows.length - 1].push(f);
+    chipX += chipW(f) + 8;
+  }
+  rows.forEach((row, ri) => {
+    const totalW = row.reduce((sum, f) => sum + chipW(f) + 8, -8);
+    let x = 640 - totalW / 2;
+    const y = chipY + ri * 34;
+    for (const f of row) {
+      ctx.fillStyle = 'rgba(255,210,62,0.16)'; rr(ctx, x, y, chipW(f), 27, 13); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,210,62,0.65)'; ctx.lineWidth = 1.2; ctx.stroke();
+      text(ctx, `${f.icon} ${f.name}`, x + chipW(f) / 2, y + 14, 13.5, '#ffe9c4', 'center', 800);
+      x += chipW(f) + 8;
+    }
+  });
+  if (earned.length > shown.length) {
+    text(ctx, `+ ${earned.length - shown.length} more feats`, 640, chipY + rows.length * 34 + 2, 13, '#cdbfe8', 'center', 700);
+  } else if (!earned.length) {
+    text(ctx, 'No feats yet — call a shot and make it count.', 640, chipY + 14, 13.5, '#a99cc9', 'center', 600);
+  }
   const b = BUTTONS.nextRival;
   ctx.fillStyle = '#ff7a2f'; rr(ctx, b.x, b.y, b.w, b.h, 12); ctx.fill();
   ctx.strokeStyle = '#ffd23e'; ctx.lineWidth = 2.5; ctx.stroke();
-  text(ctx, won && state.rivalIndex < 2 ? 'NEXT RIVAL ▸' : won ? 'PLAY AGAIN ▸' : 'REMATCH ▸',
+  text(ctx, won && !finalRival ? 'NEXT RIVAL ▸' : won ? 'DEFEND THE TITLE ▸' : 'REMATCH ▸',
     b.x + b.w / 2, b.y + b.h / 2 + 1, 21, '#ffffff', 'center', 900);
 }
 

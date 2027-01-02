@@ -1,19 +1,23 @@
-# Lake Dusk Bonspiel — 8 Ends · 4 Called Shots · 3 Rival Skips · Living Ice
+# Lake Dusk Bonspiel — 8 Ends · 6 Called Shots · 6 Rival Skips · 6 Living Ices · 12 Feats
 
 A complete curling game on a frozen lake at sunset, built for the make.fun
 "best curling game" bounty. No build step, no network requests: serve
 `game/` with any static HTTP server and open `index.html`.
 
 Pine forest and lantern strings frame the sheet. You skip the Ember team
-through a full 8-end match (extra end on a tie) against three rival skips
-on a tournament ladder — Maren Solberg, Tomasz Brine and the Dusk Champion
-Ingrid Voss — each with their own skill, aggression and dialogue.
+through full 8-end matches (extra end on a tie) up a tournament ladder of
+six rival skips — Maren Solberg the Lantern Keeper, Elif Demir the Ice
+Cartographer, Tomasz Brine the Ferry Captain, Noor Haddad the Sweep
+Whisperer, Casimir Vale the Peel Artist, and Ingrid Voss the Dusk
+Champion — each with their own skill (0.35 → 0.85), aggression, colour
+and dialogue. Beat one to unlock the next; beat Ingrid to take the title.
 
 ## How to play
 
-- **Call your shot** before every delivery (keys `1`–`4` or click):
-  Draw, Guard, Takeout or Freeze — each with a stated target. Make the
-  called shot to refill sweep stamina.
+- **Call your shot** before every delivery (keys `1`–`6` or click):
+  Draw, Guard, Takeout, Freeze, Peel (clear a rival guard out of the
+  free-guard zone) or Raise (bump your own stone into the house) — each
+  with a stated target. Make the called shot to refill sweep stamina.
 - **Aim** with the mouse (the dotted arc predicts the curl), set
   **weight** with the mouse wheel or ↑/↓, pick **in-turn / out-turn**
   with `Q`/`E`, then click **THROW** (or Enter/Space).
@@ -27,22 +31,31 @@ Ingrid Voss — each with their own skill, aggression and dialogue.
 
 - Full match: 8 ends × 8 stones per team, hammer alternates by the
   scoring rule (blank ends keep the hammer), per-end scoreboard grid,
-  extra end on a tie, victory stats card (shot %, best draw in cm).
+  extra end on a tie, victory stats card (all 6 called-shot %, best
+  draw in cm, feats earned).
 - Curl physics: rotation-driven lateral curl that bites as the stone
-  slows, elastic stone collisions, takeouts, guards, the free-guard-zone
-  rule (first five stones protected) and the hog-line rule.
-- Living ice: pebble grain, frost patches and worn lanes visibly change
-  friction lane by lane; the ice-condition panel announces each end's
-  ice and it shifts between ends.
-- Rival skips read the house and choose draw / guard / takeout / freeze
-  with difficulty-scaled error; commentary ticker calls every shot.
+  slows, elastic stone collisions, takeouts, peels, raises, guards, the
+  free-guard-zone rule (first five stones protected) and the hog-line rule.
+- 6 living ices in rotation — Glass dawn ice, Pebbled morning, Frosty
+  left lane, Worn centre track, Frosty right lane, Heavy dusk ice — each
+  with its own friction, curl and frost-lane behaviour; the HUD announces
+  "ICE n/6" and the ice shifts between ends.
+- Rival skips read the house and choose among all 6 called shots —
+  including peeling your guards once the zone opens and raising their
+  own stones in — with difficulty-scaled error; commentary ticker calls
+  every shot.
+- 12 feats to earn across the ladder climb (Button Draw, Double Takeout,
+  Steal the End, Blank End, Hammer Time, Guard Wall, Freeze Frame, Peel
+  Perfect, Raise the Roof, Comeback, Clean Sheet, Champion), tracked in
+  the side panel, on the ladder and as chips on the victory card.
 - House-cam zoom inset while aiming and after each end, ice-spray
   particles, score popups, snowfall and synthesized WebAudio (slide
   rumble, stone clack, sweep swish, score chime). Fully offline.
 
 ## Source layout
 
-- `game/src/config.js` — sheet geometry, called shots, rival skips, ice
+- `game/src/config.js` — sheet geometry, 6 called shots, 6 rival skips, 6 ices
+- `game/src/feats.js` — the 12 feats and their unlock tracking
 - `game/src/physics.js` — sliding, curl, collisions, rules, scoring
 - `game/src/ai-skip.js` — rival skip brain and shot solver
 - `game/src/render-sheet.js` — sunset lake, sheet, HUD, panels, cards

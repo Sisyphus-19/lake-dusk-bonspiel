@@ -45,7 +45,7 @@ export function stepStones(stones, dt, env) {
     let friction = BASE_FRICTION * env.ice.friction;
     const lane = s.y < SHEET.houseY - 55 ? -1 : s.y > SHEET.houseY + 55 ? 1 : 0;
     if (env.ice.frostLane !== 0 && lane === env.ice.frostLane) friction *= 1.35;
-    if (env.ice.name === 'Worn centre track' && lane === 0) friction *= 0.88;
+    if (env.ice.centreSlick && lane === 0) friction *= 0.88;
     if (isSwept) friction *= 0.82;                       // sweeping melts a film
     const decel = Math.min(sp, friction * dt);
     const ux = s.vx / sp, uy = s.vy / sp;

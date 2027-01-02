@@ -25,6 +25,18 @@ const GUARD_LINES = [
   'A guard posted in front of the house.',
   'Corner guard — now the draw has a door to hide behind.',
 ];
+const FREEZE_LINES = [
+  'Frozen tight against the shot stone — no room to breathe.',
+  'A perfect freeze. That stone is going nowhere.',
+];
+const PEEL_LINES = [
+  'Peeled clean off the front — the door to the house is open.',
+  'The guard is gone and the shooter rolls away. Textbook peel.',
+];
+const RAISE_LINES = [
+  'A gentle raise bumps it into the rings!',
+  'Raised toward the button — soft hands, big result.',
+];
 const MISS_LINES = [
   'It slides through the house and out the back.',
   'Heavy. The lake ice gives nothing back.',
@@ -37,6 +49,9 @@ export function shotLine(kind, seed) {
   if (kind === 'draw') return pick(DRAW_LINES, seed);
   if (kind === 'takeout') return pick(TAKEOUT_LINES, seed);
   if (kind === 'guard') return pick(GUARD_LINES, seed);
+  if (kind === 'freeze') return pick(FREEZE_LINES, seed);
+  if (kind === 'peel') return pick(PEEL_LINES, seed);
+  if (kind === 'raise') return pick(RAISE_LINES, seed);
   return pick(MISS_LINES, seed);
 }
 

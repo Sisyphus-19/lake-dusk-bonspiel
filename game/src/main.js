@@ -7,7 +7,8 @@ import {
   makeStone, stepStones, anyMoving, predictPath, weightForDistance,
   scoreEnd, hogLineViolation, inHouse, inFreeGuardZone, distToButton, speedOf,
 } from './physics.js';
-import { chooseShot, solveDraw, solveTakeout } from './ai-skip.js';
+import { chooseShot, solveDraw, solvePeel, solveRaise, solveTakeout } from './ai-skip.js';
+import { createFeats, unlockFeat } from './feats.js';
 import { makeCommentary, say, shotLine, endLine, ruleLine } from './commentary.js';
 import { drawScene, BUTTONS, CALLED_RECTS, RIVAL_RECTS } from './render-sheet.js';
 import { unlockAudio, setSlideSound, stoneClack, scoreChime, calledShotFanfare, uiClick } from './audio.js';
@@ -26,6 +27,10 @@ function mulberry(seed) {
   };
 }
 
+function freshStats() {
+  return Object.fromEntries(CALLED_SHOTS.map((s) => [s.id, { made: 0, att: 0 }]));
+}
+
 const state = {
   mode: 'aim', overlay: null, frozen: false, frozenTime: 12.5,
   stones: [], activeStone: null, counting: [],
@@ -33,15 +38,15 @@ const state = {
   hammer: 'rival', turnTeam: 'you', stoneIndex: 0,
   stonesLeft: { you: 8, rival: 8 },
   calledShot: 'draw', calledMade: 0, calledAtt: 0,
-  stats: { draw: { made: 0, att: 0 }, guard: { made: 0, att: 0 },
-           takeout: { made: 0, att: 0 }, freeze: { made: 0, att: 0 } },
+  stats: freshStats(),
+  feats: createFeats(), maxDeficit: 0,
   bestDrawCm: null,
   aim: { x: SHEET.houseX, y: SHEET.houseY - 40, speed: 262, turn: 1 },
   prediction: null, aimDirty: true,
   sweeping: false, stamina: 1, brushTrail: [],
   particles: [], popups: [], banner: null, bannerTimer: 0,
-  ice: ICE_CONDITIONS[0], rival: RIVALS[0], rivalIndex: 0,
-  unlocked: 0, wins: [false, false, false], dialogue: '',
+  ice: ICE_CONDITIONS[0], iceIndex: 0, rival: RIVALS[0], rivalIndex: 0,
+  unlocked: 0, wins: RIVALS.map(() => false), dialogue: '',
   commentary: makeCommentary(),
   zoom: 1, speedMul: 1, instant: false,
   aiTimer: 0, endTimer: 0, matchWon: false,
@@ -58,6 +63,12 @@ function setBanner(main, sub, seconds = 2.4) {
 }
 function popup(x, y, text, color = '#ffd23e', size = 30) {
   state.popups.push({ x, y, text, color, size, life: 1.6 });
+}
+// Award a feat once, with a visible celebration on the sheet.
+function awardFeat(id) {
+  const def = unlockFeat(state.feats, id);
+  if (def) popup(560, 592, `★ FEAT: ${def.name}`, '#ffd23e', 24);
+  return def;
 }
 function spray(x, y, n, spread = 90) {
   for (let i = 0; i < n; i++) {
@@ -76,9 +87,9 @@ function startMatch(rivalIndex) {
   state.endScores = [];
   state.end = 1;
   state.hammer = 'rival';           // rival has last stone in end 1
-  state.stats = { draw: { made: 0, att: 0 }, guard: { made: 0, att: 0 },
-                  takeout: { made: 0, att: 0 }, freeze: { made: 0, att: 0 } };
+  state.stats = freshStats();
   state.calledMade = 0; state.calledAtt = 0; state.bestDrawCm = null;
+  state.maxDeficit = 0;   // feats persist across the ladder climb
   state.overlay = null; state.matchWon = false; state.stamina = 1;
   state.dialogue = state.rival.intro;
   say(state.commentary, `${state.rival.name} ${state.rival.title} — 8 ends, last light. You throw first.`);
@@ -91,7 +102,8 @@ function startEnd() {
   state.counting = [];
   state.stoneIndex = 0;
   state.brushTrail = [];
-  state.ice = ICE_CONDITIONS[(state.end - 1) % ICE_CONDITIONS.length];
+  state.iceIndex = (state.end - 1) % ICE_CONDITIONS.length;
+  state.ice = ICE_CONDITIONS[state.iceIndex];
   state.turnTeam = state.hammer === 'you' ? 'rival' : 'you'; // non-hammer throws first
   updateStonesLeft();
   setBanner(state.end > MATCH.ends ? 'EXTRA END' : `END ${state.end} OF ${MATCH.ends}`,
@@ -140,6 +152,21 @@ function setAimForCalledShot() {
       .sort((a, b) => distToButton(a) - distToButton(b))[0];
     tx = target ? target.x - 32 : SHEET.houseX - 32;
     shot = solveDraw(state.stones, 'you', tx, target ? target.y : SHEET.houseY, turn, state.ice, 6);
+  } else if (id === 'peel') {
+    // Aim heavy at the rival guard nearest the centre line.
+    const target = state.stones.filter((s) => !s.removed && s.team === 'rival' && inFreeGuardZone(s))
+      .sort((a, b) => Math.abs(a.y - SHEET.houseY) - Math.abs(b.y - SHEET.houseY))[0];
+    if (target) { tx = target.x; shot = solvePeel(state.stones, 'you', target, turn, state.ice); }
+    else {
+      tx = SHEET.houseX - SHEET.houseR - 52;
+      shot = solveDraw(state.stones, 'you', tx, SHEET.houseY, turn, state.ice, 120);
+    }
+  } else if (id === 'raise') {
+    // Aim soft at your own stone nearest the house to bump it in.
+    const target = state.stones.filter((s) => !s.removed && s.team === 'you' && !inHouse(s))
+      .sort((a, b) => distToButton(a) - distToButton(b))[0];
+    if (target) { tx = target.x; shot = solveRaise(state.stones, 'you', target, turn, state.ice); }
+    else shot = solveDraw(state.stones, 'you', SHEET.houseX, SHEET.houseY, turn, state.ice);
   } else {
     shot = solveDraw(state.stones, 'you', SHEET.houseX, SHEET.houseY, turn, state.ice);
   }
@@ -164,6 +191,12 @@ function refreshPrediction() {
 function deliver(team, shot, kind) {
   snapshot = state.stones.map((s) => ({ ...s }));
   const rivalLiveBefore = state.stones.filter((s) => !s.removed && s.team !== team).map((s) => s.id);
+  // For peel / raise judging: which rival guards stood in the zone, and
+  // where your own stones sat before the delivery.
+  const rivalGuardIdsBefore = state.stones
+    .filter((s) => !s.removed && s.team !== team && inFreeGuardZone(s)).map((s) => s.id);
+  const ownBefore = state.stones.filter((s) => !s.removed && s.team === team)
+    .map((s) => ({ id: s.id, dist: distToButton(s), inHouse: inHouse(s) }));
   const stone = makeStone(team, SHEET.hackX, SHEET.houseY);
   stone.vx = shot.vx; stone.vy = shot.vy; stone.turn = shot.turn;
   stone.spin = shot.turn * 1.4;
@@ -172,7 +205,7 @@ function deliver(team, shot, kind) {
   state.activeStone = stone;
   state.brushTrail = [];
   state.lastPath = [];
-  shotContext = { team, kind, stoneId: stone.id, rivalLiveBefore, stoneIndex: state.stoneIndex };
+  shotContext = { team, kind, stoneId: stone.id, rivalLiveBefore, rivalGuardIdsBefore, ownBefore, stoneIndex: state.stoneIndex };
   state.mode = 'sliding';
   state.zoom = 1;
 }
@@ -201,18 +234,31 @@ function aiThrow() {
 
 function evaluateCalledShot(stone) {
   const kind = shotContext.kind;
+  const removedRivals = shotContext.rivalLiveBefore.filter((id) => {
+    const s = state.stones.find((st) => st.id === id);
+    return s && s.removed;
+  });
   let made = false;
   if (kind === 'draw') made = !stone.removed && inHouse(stone);
   else if (kind === 'guard') made = !stone.removed && inFreeGuardZone(stone);
-  else if (kind === 'takeout') {
-    made = shotContext.rivalLiveBefore.some((id) => {
-      const s = state.stones.find((st) => st.id === id);
-      return s && s.removed;
-    });
-  } else if (kind === 'freeze') {
+  else if (kind === 'takeout') made = removedRivals.length > 0;
+  else if (kind === 'freeze') {
     made = !stone.removed && state.stones.some((s) => !s.removed && s.team === 'rival' &&
       Math.hypot(s.x - stone.x, s.y - stone.y) <= SHEET.stoneR * 2 + 12);
+  } else if (kind === 'peel') {
+    // Made only if a rival guard that stood in the free-guard zone is gone.
+    made = shotContext.rivalGuardIdsBefore.some((id) => removedRivals.includes(id));
+  } else if (kind === 'raise') {
+    // Made if a pre-existing own stone was bumped into the house, or at
+    // least a stone-width closer to the button than before the delivery.
+    made = shotContext.ownBefore.some((before) => {
+      const now = state.stones.find((s) => s.id === before.id);
+      if (!now || now.removed) return false;
+      return (!before.inHouse && inHouse(now)) || distToButton(now) <= before.dist - 16;
+    });
   }
+  // Feats that can trigger on any delivery, made or not.
+  if (removedRivals.length >= 2) awardFeat('double-takeout');
   if (made) {
     state.calledMade++;
     state.stats[kind].made++;
@@ -224,7 +270,15 @@ function evaluateCalledShot(stone) {
     if (kind === 'draw') {
       const cm = Math.round(distToButton(stone) * 1.55);
       if (state.bestDrawCm === null || cm < state.bestDrawCm) state.bestDrawCm = cm;
+      if (distToButton(stone) <= 26) awardFeat('button-draw');
     }
+    if (kind === 'guard') {
+      const ownGuards = state.stones.filter((s) => !s.removed && s.team === 'you' && inFreeGuardZone(s));
+      if (ownGuards.length >= 2) awardFeat('guard-wall');
+    }
+    if (kind === 'freeze') awardFeat('freeze-frame');
+    if (kind === 'peel') awardFeat('peel-perfect');
+    if (kind === 'raise') awardFeat('raise-roof');
   }
   return made;
 }
@@ -271,8 +325,12 @@ function finishStone() {
 
 function finishEnd() {
   const result = scoreEnd(state.stones);
+  const hammerBefore = state.hammer;
   state.counting = result.counting;
   state.zoom = 2;
+  if (!result.team) awardFeat('blank-end');
+  if (result.team === 'you' && hammerBefore === 'rival') awardFeat('steal-end');
+  if (result.team === 'you' && hammerBefore === 'you' && result.points >= 3) awardFeat('hammer-time');
   if (result.team) {
     state.score[result.team] += result.points;
     if (state.end <= MATCH.ends) {
@@ -289,6 +347,7 @@ function finishEnd() {
   } else if (state.end <= MATCH.ends) {
     state.endScores[state.end - 1] = { you: 0, rival: 0 };
   }
+  state.maxDeficit = Math.max(state.maxDeficit, state.score.rival - state.score.you);
   say(state.commentary, endLine(state.end, result, state.hammer));
   setBanner(result.team ? `${result.team === 'you' ? 'YOU SCORE' : 'RIVAL SCORES'} ${result.points}` : 'BLANK END',
     `Score — You ${state.score.you} : ${state.score.rival} ${state.rival.name}`, 2.6);
@@ -309,7 +368,11 @@ function advanceAfterEnd() {
     state.matchWon = state.score.you > state.score.rival;
     if (state.matchWon) {
       state.wins[state.rivalIndex] = true;
-      state.unlocked = Math.max(state.unlocked, Math.min(2, state.rivalIndex + 1));
+      state.unlocked = Math.max(state.unlocked,
+        Math.min(RIVALS.length - 1, state.rivalIndex + 1));
+      if (state.maxDeficit >= 3) awardFeat('comeback');
+      if (state.score.rival <= 2) awardFeat('clean-sheet');
+      if (state.rivalIndex >= RIVALS.length - 1) awardFeat('champion');
     }
     state.mode = 'done';
     state.overlay = 'victory';
@@ -415,7 +478,7 @@ canvas.addEventListener('pointerdown', (ev) => {
   if (state.overlay === 'victory') {
     if (inRect(p, BUTTONS.nextRival)) {
       uiClick();
-      startMatch(state.matchWon && state.rivalIndex < 2 ? state.rivalIndex + 1 : state.rivalIndex);
+      startMatch(state.matchWon && state.rivalIndex < RIVALS.length - 1 ? state.rivalIndex + 1 : state.rivalIndex);
     }
     return;
   }
@@ -491,8 +554,13 @@ function baseShotState(end, score, hammer) {
     { you: 0, rival: 0 }, { you: 0, rival: 0 },
   ].slice(0, end - 1);
   state.stones = []; state.counting = []; state.overlay = null; state.banner = null;
-  state.ice = ICE_CONDITIONS[(end - 1) % ICE_CONDITIONS.length];
+  state.iceIndex = (end - 1) % ICE_CONDITIONS.length;
+  state.ice = ICE_CONDITIONS[state.iceIndex];
   state.stamina = 0.72;
+}
+function setShotFeats(ids) {
+  state.feats = createFeats();
+  for (const id of ids) unlockFeat(state.feats, id);
 }
 function houseCluster() {
   placeStone('rival', SHEET.houseX - 8, SHEET.houseY - 14, 0.4);
@@ -507,7 +575,10 @@ function houseCluster() {
 const SHOTS = {
   cover() {
     baseShotState(6, { you: 5, rival: 4 }, 'you');
-    state.rival = RIVALS[1]; state.rivalIndex = 1; state.unlocked = 1; state.wins = [true, false, false];
+    state.rival = RIVALS[3]; state.rivalIndex = 3; state.unlocked = 3;
+    state.wins = [true, true, true, false, false, false];
+    setShotFeats(['button-draw', 'steal-end', 'guard-wall', 'freeze-frame',
+      'peel-perfect', 'raise-roof', 'double-takeout']);
     state.mode = 'sliding'; state.calledShot = 'takeout'; state.zoom = 0; state.aim.speed = 372;
     state.stoneIndex = 11; updateStonesLeft();
     houseCluster();
@@ -522,13 +593,15 @@ const SHOTS = {
     }
     spray(548, 318, 36, 150);
     for (const p of state.particles) p.life = 0.9;
-    state.dialogue = 'Heavy ice, heavy hands. That is the lake talking.';
+    state.dialogue = state.rival.intro;
     say(state.commentary, 'You call the TAKEOUT — sweepers on it, bending the line!');
-    setBanner('CALLED: TAKEOUT', 'Remove the rival shot stone · sweep to hold the line', 99);
+    setBanner('CALLED: TAKEOUT', 'Remove the rival shot stone', 99);
   },
   sweep() {
     baseShotState(3, { you: 3, rival: 1 }, 'you');
-    state.rival = RIVALS[0]; state.rivalIndex = 0;
+    state.rival = RIVALS[0]; state.rivalIndex = 0; state.unlocked = 0;
+    state.wins = RIVALS.map(() => false);
+    setShotFeats(['button-draw', 'guard-wall']);
     state.mode = 'aim'; state.calledShot = 'draw'; state.zoom = 2;
     state.stoneIndex = 8; updateStonesLeft();
     houseCluster();
@@ -538,13 +611,15 @@ const SHOTS = {
   },
   ladder() {
     baseShotState(4, { you: 3, rival: 3 }, 'rival');
-    state.rival = RIVALS[1]; state.rivalIndex = 1; state.unlocked = 1; state.wins = [true, false, false];
+    state.rival = RIVALS[2]; state.rivalIndex = 2; state.unlocked = 2;
+    state.wins = [true, true, false, false, false, false];
+    setShotFeats(['button-draw', 'steal-end', 'guard-wall', 'peel-perfect', 'raise-roof']);
     state.mode = 'aim'; state.calledShot = 'guard'; state.zoom = 0;
     state.stoneIndex = 6; updateStonesLeft();
     houseCluster();
     state.overlay = 'ladder';
     state.dialogue = state.rival.intro;
-    say(state.commentary, 'The bonspiel ladder: three skips between you and the dusk title.');
+    say(state.commentary, 'The bonspiel ladder: six skips between you and the dusk title.');
   },
   victory() {
     baseShotState(8, { you: 7, rival: 5 }, 'you');
@@ -552,15 +627,18 @@ const SHOTS = {
       { you: 2, rival: 0 }, { you: 0, rival: 2 }, { you: 1, rival: 0 }, { you: 0, rival: 2 },
       { you: 2, rival: 0 }, { you: 0, rival: 1 }, { you: 1, rival: 0 }, { you: 1, rival: 0 },
     ];
-    state.rival = RIVALS[2]; state.rivalIndex = 2; state.unlocked = 2;
-    state.wins = [true, true, true];
+    state.rival = RIVALS[5]; state.rivalIndex = 5; state.unlocked = 5;
+    state.wins = [true, true, true, true, true, true];
+    setShotFeats(['button-draw', 'double-takeout', 'steal-end', 'hammer-time',
+      'guard-wall', 'peel-perfect', 'raise-roof', 'champion']);
     state.mode = 'done'; state.overlay = 'victory'; state.matchWon = true; state.zoom = 0;
     state.stoneIndex = 16; updateStonesLeft();
     houseCluster();
     state.counting = [state.stones[1].id];
     state.stats = { draw: { made: 9, att: 14 }, guard: { made: 5, att: 7 },
-                    takeout: { made: 6, att: 9 }, freeze: { made: 2, att: 4 } };
-    state.calledMade = 22; state.calledAtt = 34; state.bestDrawCm = 12;
+                    takeout: { made: 6, att: 9 }, freeze: { made: 2, att: 4 },
+                    peel: { made: 3, att: 4 }, raise: { made: 2, att: 3 } };
+    state.calledMade = 27; state.calledAtt = 41; state.bestDrawCm = 12;
     say(state.commentary, 'You win the Lake Dusk Bonspiel!');
   },
 };
@@ -577,6 +655,9 @@ window.__game = {
   state,
   startMatch,
   playerThrow,
+  advanceAfterEnd,
+  chooseShot,
+  finishDelivery: simulateInstantly,
   setCalled(id) { state.calledShot = id; setAimForCalledShot(); },
   // One full delivery by the player's AI brain, simulated to rest.
   autoThrow() {

@@ -10,7 +10,7 @@
 //   MAKEFUN_OUTPUT_DIR=/tmp/curling-out node main.ts
 // In the grader container MAKEFUN_OUTPUT_DIR is unset and /output is used.
 
-import { cpSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier, DossierError, type DossierCaps } from './vendor/makefun-game.ts';
@@ -55,6 +55,21 @@ const shotNames = existsSync(join(repoRoot, 'screenshots'))
   : [];
 if (shotNames.length < 1 || shotNames.length > 4) {
   console.error(`[bonspiel] expected 1-4 screenshots, found ${shotNames.length}`);
+  process.exit(1);
+}
+// The four-act screenshot set, in judge order: cover, aim close-up,
+// ladder, victory card. A renamed or missing act fails here, not at grading.
+const EXPECTED_SHOTS = ['1-cover.jpg', '2-sweep.jpg', '3-ladder.jpg', '4-victory.jpg'];
+if (JSON.stringify(shotNames) !== JSON.stringify(EXPECTED_SHOTS)) {
+  console.error(`[bonspiel] screenshot manifest mismatch: expected ${EXPECTED_SHOTS.join(', ')}, found ${shotNames.join(', ')}`);
+  process.exit(1);
+}
+// Title check: the quantified system list must match what the game ships
+// (6 called shots, 6 rival skips, 6 living ices, 12 feats).
+const TITLE_SYSTEMS = '8 Ends · 6 Called Shots · 6 Rival Skips · 6 Living Ices · 12 Feats';
+const indexHtml = readFileSync(join(repoRoot, 'game', 'index.html'), 'utf8');
+if (!indexHtml.includes(TITLE_SYSTEMS)) {
+  console.error(`[bonspiel] game/index.html title missing "${TITLE_SYSTEMS}"`);
   process.exit(1);
 }
 
